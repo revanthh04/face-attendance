@@ -225,3 +225,67 @@ if(modal) {
   refresh().catch(e=>$('status').textContent=e.message)
   setInterval(()=>{if(new Date().toLocaleDateString('sv-SE')!==today) refresh()},15000)
 }
+
+if ($('show-code')) {
+  const show = $('show-code'), copy = $('copy-code')
+  const display = $('employee-code'), feedback = $('code-feedback')
+  const mask = display.textContent
+  let timeout, generationId = 0
+
+  function hideCode() {
+    generationId++
+    clearTimeout(timeout)
+    display.textContent = mask
+    show.textContent = 'Show code'
+    show.setAttribute('aria-expanded','false')
+    feedback.textContent = ''
+  }
+
+  function reveal(code) {
+    clearTimeout(timeout)
+    display.textContent = code
+    show.textContent = 'Hide code'
+    show.setAttribute('aria-expanded','true')
+    timeout = setTimeout(hideCode, 30000)
+  }
+
+  async function getCode() {
+    const current = generationId
+    const {code} = await api('/admin/employee-code')
+    if (current !== generationId || document.hidden) throw Error('Request canceled.')
+    return code
+  }
+
+  show.onclick = async () => {
+    if (show.getAttribute('aria-expanded') === 'true') return hideCode()
+    show.disabled = true
+    feedback.textContent = ''
+    try { reveal(await getCode()) }
+    catch (error) { feedback.textContent = error.message }
+    finally { show.disabled = false }
+  }
+
+  copy.onclick = async () => {
+    copy.disabled = true
+    feedback.textContent = 'Copying…'
+    const pendingCode = getCode()
+    try {
+      if (window.ClipboardItem && navigator.clipboard?.write) {
+        const text = pendingCode.then(code => new Blob([code], {type:'text/plain'}))
+        await navigator.clipboard.write([new ClipboardItem({'text/plain':text})])
+      } else {
+        const code = await pendingCode
+        await navigator.clipboard.writeText(code)
+      }
+      feedback.textContent = 'Code copied.'
+    } catch {
+      try {
+        reveal(await pendingCode)
+        feedback.textContent = 'Clipboard unavailable. Select the code and copy it manually.'
+      } catch (error) { feedback.textContent = error.message }
+    } finally { copy.disabled = false }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hideCode() })
+  window.addEventListener('pagehide', hideCode)
+  $('logout').addEventListener('click', hideCode)
+}

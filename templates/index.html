@@ -21,7 +21,15 @@
 <button id="check-out">Check out</button>
 </div>
 </section>
-{% if admin %}<section class="summary"><h2>Today’s overview</h2><div id="stats"></div><p>Choose an action and confirm your name. After checking out, you can check in again for a new session. Switching the camera on or off never records attendance.</p></section>{% endif %}
+{% if admin %}<section class="summary"><h2>Today’s overview</h2><div id="stats"></div><div class="access-panel">
+<h3>Employee access code</h3>
+<code id="employee-code">••••••••••••</code>
+<div class="tools">
+<button id="show-code" aria-controls="employee-code" aria-expanded="false">Show code</button>
+<button id="copy-code"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" stroke-width="2"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V3H3V16H5"/></svg>Copy code</button>
+</div>
+<div id="code-feedback" role="status"></div>
+</div></section>{% endif %}
 </div>
 {% if admin %}<section class="log"><div class="row"><h2>Attendance log</h2><div class="tools"><input type="date" id="day" aria-label="View date"><a href="/export">↓ &nbsp; Excel · all dates</a></div></div>
 <div class="scroll"><table><thead><tr><th>Person</th><th>ID</th><th>Check-in</th><th>Check-out</th><th>Elapsed</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>

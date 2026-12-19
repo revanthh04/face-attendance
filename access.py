@@ -23,9 +23,10 @@ def local_credentials(folder):
         with employee.open("x") as f:
             f.write(f"Employee access code: {secrets.token_hex(6)}\n")
     user, password = admin.read_text().splitlines()
-    return dict(ADMIN_USER=user.removeprefix("Username: "),
+    code = employee.read_text().strip().removeprefix("Employee access code: ")
+    return dict(EMPLOYEE_CODE=code, ADMIN_USER=user.removeprefix("Username: "),
                 ADMIN_HASH=digest(password.removeprefix("Password: ")),
-                EMPLOYEE_HASH=digest(employee.read_text().strip().removeprefix("Employee access code: ")))
+                EMPLOYEE_HASH=digest(code))
 
 
 def configure_access(app):
@@ -38,6 +39,7 @@ def configure_access(app):
     if hosted:
         app.config.update(ADMIN_USER=os.getenv("PRESENCE_USERNAME"),
                           ADMIN_HASH=os.getenv("PRESENCE_PASSWORD_HASH"),
+                          EMPLOYEE_CODE=os.getenv("EMPLOYEE_ACCESS_CODE"),
                           EMPLOYEE_HASH=os.getenv("EMPLOYEE_CODE_HASH"))
 
     @app.before_request
@@ -70,6 +72,16 @@ def configure_access(app):
         if session.get("role") == "admin":
             return render_template("index.html", admin=True, expires=session["expires"])
         return render_template("login.html", admin=True)
+
+    @app.get("/admin/employee-code")
+    def employee_code():
+        code = app.config.get("EMPLOYEE_CODE")
+        expected = app.config.get("EMPLOYEE_HASH")
+        if not code or not expected or not secrets.compare_digest(digest(code), expected):
+            return jsonify(error="The current access code is unavailable."), 503
+        response = jsonify(code=code)
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.post("/login")
     def login():

@@ -39,7 +39,13 @@ video{width:100%;vertical-align:middle}
 #stats div{padding:15px 0;border-bottom:1px solid #e9edf1;color:#506078}
 #stats b{font-size:28px;color:#142942}
 #stats div:nth-child(2) b{color:#08766a}
-.summary p{margin-top:auto;background:#eef7f6;padding:16px;border-radius:10px;color:#31635f}
+.access-panel{margin-top:auto;background:#eef7f6;padding:16px;border-radius:12px}
+.access-panel h3{font-size:15px;margin:0;color:#23574f}
+.access-panel code{display:block;font-size:20px;letter-spacing:2px;margin:12px 0;user-select:all}
+.access-panel .tools{flex-wrap:wrap}
+.access-panel button{flex:1;padding:10px;white-space:nowrap}
+#copy-code{background:#08766a;color:white;border-color:#08766a;gap:6px}
+#code-feedback:not(:empty){margin-top:10px;font-size:14px;color:#23574f}
 .log{margin:22px 0 48px}
 .scroll{overflow:auto;margin:20px -24px 0}
 table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums;white-space:nowrap}
