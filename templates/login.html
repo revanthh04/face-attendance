@@ -9,7 +9,7 @@
 <section>
 <div class="roles"><a href="/" aria-current="{{ 'false' if admin else 'page' }}">Employee</a><a href="/admin" aria-current="{{ 'page' if admin else 'false' }}">Admin</a></div>
 <h1>{{ "Admin sign in" if admin else "Employee sign in" }}</h1>
-<p>{{ "Manage people, review attendance and download reports." if admin else "Enter your access code to check in or out with your face." }}</p>
+<p>{{ "Manage people, review attendance and download reports." if admin else "Enter your personal code. Your face must match the employee registered to that code." }}</p>
 <form id="login" method="post" action="/login">
 <input type="hidden" name="role" value="{{ 'admin' if admin else 'employee' }}">
 {% if admin %}<label>Username<input name="username" autocomplete="username" required></label>{% endif %}

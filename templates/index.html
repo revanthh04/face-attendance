@@ -9,7 +9,7 @@
 {% if config.HOSTED %}<p style="margin-top:1rem">Camera frames are sent to Vercel for recognition. Only scan with permission. Times are in IST.</p>{% endif %}
 <div class="row hero"><div><div id="today">{{ today }}</div><h1>Attendance</h1></div>{% if admin %}<button id="add">＋ &nbsp; Add person</button>{% endif %}</div>
 <div class="grid">
-<section class="camera">
+{% if not admin %}<section class="camera">
 <div class="row"><h2>Face scanner</h2><button id="toggle" aria-pressed="false"><span id="power">Camera off</span><i></i></button></div>
 <div class="screen">
 <div id="idle"><svg viewBox="0 0 160 160"><path stroke-width="3" d="M15 46V25Q15 15 25 15H46 M114 15H135Q145 15 145 25V46 M145 114V135Q145 145 135 145H114 M46 145H25Q15 145 15 135V114"/><g stroke-width="1.3"><path d="M39 61L48 37 80 26 112 37 121 61 115 101 98 122 80 131 62 122 45 101Z M39 61L62 57 80 64 98 57 121 61 102 82 80 94 58 82Z M48 37L62 57 58 82 45 101 69 106 80 131 91 106 115 101 102 82 98 57 112 37 M62 57L80 26 98 57 M80 64L72 90 80 94 88 90Z M58 82L69 106H91L102 82 M69 106L80 94 91 106"/></g><path stroke="white" d="M8 75H152"/></svg><b>Ready to scan</b><small>Choose Check in or Check out to start the camera.</small></div>
@@ -21,18 +21,33 @@
 <button id="check-out">Check out</button>
 </div>
 </section>
-{% if admin %}<section class="summary"><h2>Today’s overview</h2><div id="stats"></div><div class="access-panel">
-<h3>Employee access code</h3>
-<code id="employee-code">••••••••••••</code>
+{% else %}
+<section class="directory">
+<div class="row"><h2>Employee access codes</h2><input id="search" type="search" placeholder="Search name or ID" aria-label="Search employees"></div>
+<p>Share each code privately. Only the matching face can check in or out.</p>
+<div id="people"></div>
+<template id="person-template">
+<div class="person">
+<div class="identity"><b></b><small></small></div>
+<div class="access-panel">
+<code>••••••••••••••••</code>
 <div class="tools">
-<button id="show-code" aria-controls="employee-code" aria-expanded="false">Show code</button>
-<button id="copy-code"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" stroke-width="2"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V3H3V16H5"/></svg>Copy code</button>
+<button class="show-code" aria-expanded="false">Show code</button>
+<button class="copy-code">Copy code</button>
+<button class="remove">Remove</button>
 </div>
-<div id="code-feedback" role="status"></div>
-</div></section>{% endif %}
+<div class="code-feedback" role="status"></div>
+</div>
+</div>
+</template>
+<div id="directory-message" role="status"></div>
+</section>
+<section class="summary"><h2>Today’s overview</h2><div id="stats"></div>
+<p>To mark your own attendance, copy your code, sign out and choose Employee.</p>
+</section>{% endif %}
 </div>
 {% if admin %}<section class="log"><div class="row"><h2>Attendance log</h2><div class="tools"><input type="date" id="day" aria-label="View date"><a href="/export">↓ &nbsp; Excel · all dates</a></div></div>
-<div class="scroll"><table><thead><tr><th>Person</th><th>ID</th><th>Check-in</th><th>Check-out</th><th>Elapsed</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>Person</th><th>ID</th><th>Check-in</th><th>Check-out</th><th>Elapsed</th></tr></thead><tbody id="rows"></tbody></table></div>
 <p id="empty">No people registered yet. Add a person to get started.</p>
 </section>{% endif %}
 </main>

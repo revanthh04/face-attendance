@@ -22,6 +22,7 @@ async function refresh() {
   today=day.max=current.today
   $('today').textContent=new Date(today+'T12:00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})
   const list=current.students
+  renderDirectory(list)
   $('stats').replaceChildren()
   const registered=new Set(list.map(s=>s.id))
   const present=new Set(list.filter(s=>s.time && !s.logout).map(s=>s.id))
@@ -39,15 +40,6 @@ async function refresh() {
   for(const s of view.students) {
     const row=$('rows').insertRow()
     for(const value of [s.name,s.id,s.time,s.logout,duration(s.time,s.logout)]) row.insertCell().textContent=value || '—'
-    const remove=document.createElement('button')
-    remove.textContent='Remove'
-    remove.onclick=async()=>{
-      if(confirm('Permanently delete '+s.name+' and all their attendance records?')) {
-        await api('/students/'+encodeURIComponent(s.id),'DELETE')
-        await refresh()
-      }
-    }
-    row.insertCell().append(remove)
   }
 }
 let candidate = null, pending = null
@@ -59,14 +51,15 @@ function selectAction(action) {
 }
 function stop() {
   candidate=null
-  selectAction(null)
-  $('check-in').disabled=$('check-out').disabled=false
   generation++
   for(const video of [live,preview].filter(Boolean)) {
     video.srcObject?.getTracks().forEach(t=>t.stop())
     video.srcObject=null
     video.hidden=true
   }
+  if(!live) return
+  selectAction(null)
+  $('check-in').disabled=$('check-out').disabled=false
   $('boxes').replaceChildren()
   $('idle').hidden=false
   $('power').textContent='Camera off'
@@ -138,7 +131,7 @@ async function scan(token) {
     }
     const status = !result.faces.length ? 'Scanning for faces…'
       : !single ? 'Please stand in view one person at a time.'
-      : !candidate ? 'Face not recognized. No entry recorded.'
+      : !candidate ? 'Face does not match your code. No attendance recorded.'
       : candidate.name+' ('+candidate.id+') · '+({
           'check-in':'Ready to check in',
           'check-out':'Checked in. Check out when leaving.'
@@ -191,9 +184,11 @@ async function mark(action) {
     }
   }
 }
-$('check-in').onclick=()=>mark('check-in')
-$('check-out').onclick=()=>mark('check-out')
-$('toggle').onclick=()=>live.srcObject ? stop() : start(live)
+if(live) {
+  $('check-in').onclick=()=>mark('check-in')
+  $('check-out').onclick=()=>mark('check-out')
+  $('toggle').onclick=()=>live.srcObject ? stop() : start(live)
+}
 window.addEventListener('pagehide',stop)
 if(modal) {
   $('add').onclick=()=>{
@@ -216,19 +211,52 @@ if(modal) {
       if(!photo) throw Error('Use the camera or select a photo first.')
       body.append('photo',photo)
       await api('/enroll','POST',body)
+      $('search').value=body.get('id').trim()
       modal.close()
       await refresh()
     } catch(err) { $('error').textContent=err.message }
     finally {busy=$('save').disabled=false}
   }
   day.onchange=refresh
-  refresh().catch(e=>$('status').textContent=e.message)
+  refresh().catch(e=>$('directory-message').textContent=e.message)
   setInterval(()=>{if(new Date().toLocaleDateString('sv-SE')!==today) refresh()},15000)
 }
 
-if ($('show-code')) {
-  const show = $('show-code'), copy = $('copy-code')
-  const display = $('employee-code'), feedback = $('code-feedback')
+function renderDirectory(rows) {
+  const people=$('people')
+  people.replaceChildren()
+  const unique=new Map(rows.map(row=>[row.id,row]))
+  for (const person of [...unique.values()].sort((a,b)=>a.name.localeCompare(b.name))) {
+    const row=$('person-template').content.firstElementChild.cloneNode(true)
+    row.querySelector('b').textContent=person.name
+    row.querySelector('small').textContent=person.id
+    row.querySelector('.remove').onclick=async()=>{
+      if(!confirm('Permanently delete '+person.name+' and all their attendance records?')) return
+      try {
+        await api('/students/'+encodeURIComponent(person.id),'DELETE')
+        $('search').value=''
+        await refresh()
+      } catch(error) { $('directory-message').textContent=error.message }
+    }
+    setupCode(row,person.id)
+    people.append(row)
+  }
+  $('search').oninput=()=>{
+    const query=$('search').value.trim().toLowerCase()
+    let visible=0
+    for(const row of people.children) {
+      row.hidden=!row.querySelector('.identity').textContent.toLowerCase().includes(query)
+      if(row.hidden) row.hideCode()
+      else visible++
+    }
+    $('directory-message').textContent=visible ? '' : unique.size ? 'No matching employees.' : 'Add a person to generate their code.'
+  }
+  $('search').oninput()
+}
+
+function setupCode(row,id) {
+  const show=row.querySelector('.show-code'), copy=row.querySelector('.copy-code')
+  const display=row.querySelector('code'), feedback=row.querySelector('.code-feedback')
   const mask = display.textContent
   let timeout, generationId = 0
 
@@ -251,8 +279,8 @@ if ($('show-code')) {
 
   async function getCode() {
     const current = generationId
-    const {code} = await api('/admin/employee-code')
-    if (current !== generationId || document.hidden) throw Error('Request canceled.')
+    const {code} = await api('/admin/employee-code/'+encodeURIComponent(id))
+    if (current !== generationId || document.hidden || !row.isConnected) throw Error('Request canceled.')
     return code
   }
 
@@ -285,7 +313,13 @@ if ($('show-code')) {
       } catch (error) { feedback.textContent = error.message }
     } finally { copy.disabled = false }
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) hideCode() })
-  window.addEventListener('pagehide', hideCode)
-  $('logout').addEventListener('click', hideCode)
+  row.hideCode=hideCode
+}
+if (modal) {
+  function hideCodes() {
+    for (const row of $('people').children) row.hideCode()
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hideCodes() })
+  window.addEventListener('pagehide', hideCodes)
+  $('logout').addEventListener('click', hideCodes)
 }

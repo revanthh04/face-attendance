@@ -39,13 +39,20 @@ video{width:100%;vertical-align:middle}
 #stats div{padding:15px 0;border-bottom:1px solid #e9edf1;color:#506078}
 #stats b{font-size:28px;color:#142942}
 #stats div:nth-child(2) b{color:#08766a}
-.access-panel{margin-top:auto;background:#eef7f6;padding:16px;border-radius:12px}
-.access-panel h3{font-size:15px;margin:0;color:#23574f}
-.access-panel code{display:block;font-size:20px;letter-spacing:2px;margin:12px 0;user-select:all}
-.access-panel .tools{flex-wrap:wrap}
-.access-panel button{flex:1;padding:10px;white-space:nowrap}
-#copy-code{background:#08766a;color:white;border-color:#08766a;gap:6px}
-#code-feedback:not(:empty){margin-top:10px;font-size:14px;color:#23574f}
+.directory,.summary{min-width:0}
+.directory .row,.person{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.directory p,.summary p,#directory-message{margin-top:12px;color:#53657c}
+#search{max-width:205px;font-size:14px}
+#people{max-height:420px;overflow:auto}
+.person{padding:18px 0;border-top:1px solid #e9edf1;margin-top:14px}
+.person[hidden]{display:none}
+.identity{display:grid;gap:5px;overflow-wrap:anywhere}
+.access-panel code{display:block;font-size:17px;letter-spacing:1px;margin-bottom:9px;user-select:all}
+.access-panel .tools{flex-wrap:wrap;justify-content:flex-start;gap:6px}
+.access-panel button{padding:9px 11px;font-size:13px}
+.copy-code{background:#08766a;color:white;border-color:#08766a}
+.remove{color:#9c4141;border:none}
+.code-feedback:not(:empty){margin-top:10px;font-size:14px;color:#23574f}
 .log{margin:22px 0 48px}
 .scroll{overflow:auto;margin:20px -24px 0}
 table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums;white-space:nowrap}

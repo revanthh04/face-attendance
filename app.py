@@ -10,9 +10,9 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from flask import Flask, send_file, abort, g, jsonify, request
+from flask import Flask, send_file, abort, g, jsonify, request, session
 
-from access import configure_access, local_credentials
+from access import assign_code, configure_access, local_credentials
 from recognition import extract, identify
 
 app = Flask(__name__)
@@ -35,7 +35,26 @@ def db():
         g.db.execute("PRAGMA foreign_keys=ON")
         if g.db.execute("PRAGMA user_version").fetchone()[0] == 0:
             initialize(g.db)
+        if g.db.execute("PRAGMA user_version").fetchone()[0] == 1:
+            migrate_codes(g.db)
+            if app.config.get("HOSTED"):
+                # Persist the migration even when the first request is a read.
+                from hosted import save_snapshot
+                save_snapshot()
     return g.db
+
+
+def migrate_codes(conn):
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("PRAGMA user_version").fetchone()[0] != 1:
+            return
+        conn.execute("""CREATE TABLE employee_codes(
+            student TEXT PRIMARY KEY REFERENCES students(id) ON DELETE CASCADE,
+            code TEXT NOT NULL UNIQUE, binding TEXT NOT NULL UNIQUE)""")
+        for row in conn.execute("SELECT id FROM students").fetchall():
+            assign_code(conn, row["id"])
+        conn.execute("PRAGMA user_version=2")
 
 
 def initialize(conn):
@@ -189,7 +208,13 @@ def process(action):
             if any(s["id"] == sid or identify(vector, [s]) for s in known):
                 return jsonify(error="That ID or face is already registered."), 409
             conn.execute("INSERT INTO students VALUES (?,?,?)", (sid, name, vector.tobytes()))
+            assign_code(conn, sid)
             return jsonify(ok=True)
+        owner = conn.execute("SELECT student FROM employee_codes WHERE binding=?",
+                             (session.get("binding"),)).fetchone()
+        if not owner:
+            session.clear()
+            return jsonify(error="Please sign in with your current employee code."), 401
         now = datetime.now()
         day = now.date().isoformat()
         if action == "scan":
@@ -197,7 +222,7 @@ def process(action):
             for box, vector in faces:
                 match = identify(vector, known)
                 item = dict(box=box, name=None)
-                if match:
+                if match and match["id"] == owner["student"] and len(faces) == 1:
                     sid = match["id"]
                     item.update(name=match["name"], id=sid, next=next_action(conn, sid, day))
                 results.append(item)
@@ -206,8 +231,8 @@ def process(action):
         if len(faces) != 1:
             return jsonify(error="Show just one face and try again."), 400
         match = identify(faces[0][1], known)
-        if not match or match["id"] != request.form.get("id"):
-            return jsonify(error="Face changed or unrecognized. Please try again."), 409
+        if not match or match["id"] != owner["student"] or match["id"] != request.form.get("id"):
+            return jsonify(error="Face does not match this employee code. No attendance recorded."), 409
         sid = match["id"]
         if request.form.get("day") != day or action != next_action(conn, sid, day):
             return jsonify(error="Check today’s log. This action is no longer available."), 409
@@ -226,7 +251,7 @@ if os.getenv("VERCEL") == "1":
     from hosted import configure
     configure(app)
 
-configure_access(app)
+configure_access(app, db)
 
 
 if __name__ == "__main__":
