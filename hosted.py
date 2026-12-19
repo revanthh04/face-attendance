@@ -19,7 +19,7 @@ def credentials():
 
 def load_snapshot(conn):
     response = client.get(f"{STORE}/{KEY}", headers=credentials(),
-                          params={"v": secrets.token_hex(10)})
+                          params={"cache": "0"})
     if response.status_code == 404:
         g.version = None
         return
