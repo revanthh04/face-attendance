@@ -44,6 +44,7 @@ def configure(app):
     time.tzset()
     cv2.setNumThreads(1)
     app.config.update(HOSTED=True, TRUSTED_HOSTS=[".vercel.app"], MAX_CONTENT_LENGTH=4_400_000)
+    username = os.environ.get("PRESENCE_USERNAME", "admin")
     password_hash = os.environ.get("PRESENCE_PASSWORD_HASH", "")
 
     @app.get("/healthz")
@@ -55,7 +56,7 @@ def configure(app):
         if request.endpoint == "health":
             return
         auth = request.authorization
-        if (password_hash and auth and auth.type == "basic" and auth.username == "admin"
+        if (password_hash and auth and auth.type == "basic" and auth.username == username
                 and auth.password and secrets.compare_digest(
                     hashlib.sha256(auth.password.encode()).hexdigest(), password_hash)):
             return
