@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Presence · Attendance</title>
+<link rel="stylesheet" href="/static/style.css">
+<header><nav><strong><svg viewBox="0 0 32 32"><path d="M3 11V6Q3 3 6 3H11M21 3H26Q29 3 29 6V11M29 21V26Q29 29 26 29H21M11 29H6Q3 29 3 26V21M10 16l4 4 8-9"/></svg>Presence</strong><span>Local workspace</span></nav></header>
+<main>
+<div class="row hero"><div><div id="today"></div><h1>Attendance</h1></div><button id="add">＋ &nbsp; Add person</button></div>
+<div class="grid">
+<section class="camera">
+<div class="row"><h2>Face scanner</h2><button id="toggle" aria-pressed="false"><span id="power">Camera off</span><i></i></button></div>
+<div class="screen">
+<div id="idle"><svg viewBox="0 0 160 160"><path stroke-width="3" d="M15 46V25Q15 15 25 15H46 M114 15H135Q145 15 145 25V46 M145 114V135Q145 145 135 145H114 M46 145H25Q15 145 15 135V114"/><g stroke-width="1.3"><path d="M39 61L48 37 80 26 112 37 121 61 115 101 98 122 80 131 62 122 45 101Z M39 61L62 57 80 64 98 57 121 61 102 82 80 94 58 82Z M48 37L62 57 58 82 45 101 69 106 80 131 91 106 115 101 102 82 98 57 112 37 M62 57L80 26 98 57 M80 64L72 90 80 94 88 90Z M58 82L69 106H91L102 82 M69 106L80 94 91 106"/></g><path stroke="white" d="M8 75H152"/></svg><b>Ready to scan</b><small>Choose Check in or Check out to start the camera.</small></div>
+<video id="live" muted autoplay playsinline hidden></video><div id="boxes"></div>
+</div>
+<p id="status" role="status">Camera off. No attendance changes.</p>
+<div class="actions">
+<button id="check-in">Check in</button>
+<button id="check-out">Check out</button>
+</div>
+</section>
+<section class="summary"><h2>Today’s overview</h2><div id="stats"></div><p>Choose an action and confirm your name. After checking out, you can check in again for a new session. Switching the camera on or off never records attendance.</p></section>
+</div>
+<section class="log"><div class="row"><h2>Attendance log</h2><div class="tools"><input type="date" id="day" aria-label="View date"><a href="/export">↓ &nbsp; Excel · all dates</a></div></div>
+<div class="scroll"><table><thead><tr><th>Person</th><th>ID</th><th>Check-in</th><th>Check-out</th><th>Elapsed</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<p id="empty">No people registered yet. Add a person to get started.</p>
+</section>
+</main>
+<dialog id="modal"><form id="form">
+<div class="row"><h2>Add person</h2><button type="button" id="close" aria-label="Close">×</button></div>
+<label>Full name<input name="name" required maxlength="80" placeholder="Full name"></label>
+<label>Person ID<input name="id" required maxlength="32" placeholder="e.g. EMP001"></label>
+<video id="preview" autoplay muted playsinline hidden></video>
+<button type="button" id="useCam">Use camera</button>
+<label>Or choose a portrait<input type="file" id="file" accept="image/jpeg,image/png"></label>
+<small>Use one clear, front-facing face. Only enroll people with their permission. Face templates stay on this Mac.</small>
+<p id="error" role="alert"></p><button id="save">Save person</button>
+</form></dialog>
+<script src="/static/app.js"></script>
+</html>

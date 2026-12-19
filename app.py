@@ -1,0 +1,219 @@
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill
+from threading import Lock
+import os
+import re
+import sqlite3
+from datetime import date, datetime, time
+from pathlib import Path
+
+import cv2
+import numpy as np
+from flask import Flask, send_file, abort, g, jsonify, render_template, request
+
+from recognition import extract, identify
+
+app = Flask(__name__)
+app.config.update(MAX_CONTENT_LENGTH=6_000_000, TRUSTED_HOSTS=["localhost", "127.0.0.1"],
+                  DATABASE=Path(__file__).parent / "data" / "attendance.sqlite")
+os.umask(0o077)
+
+
+def db():
+    if "db" not in g:
+        path = app.config["DATABASE"]
+        path.parent.mkdir(exist_ok=True)
+        g.db = sqlite3.connect(path)
+        g.db.row_factory = sqlite3.Row
+        g.db.execute("PRAGMA foreign_keys=ON")
+        if g.db.execute("PRAGMA user_version").fetchone()[0] == 0:
+            initialize(g.db)
+    return g.db
+
+
+def initialize(conn):
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("PRAGMA user_version").fetchone()[0]:
+            return
+        conn.execute("""CREATE TABLE IF NOT EXISTS students(
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, face BLOB NOT NULL)""")
+        legacy = conn.execute("PRAGMA table_info(attendance)").fetchall()
+        if legacy:
+            conn.execute("ALTER TABLE attendance RENAME TO daily_attendance")
+        conn.execute("""CREATE TABLE attendance(
+            session_id INTEGER PRIMARY KEY,
+            student TEXT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+            day TEXT NOT NULL, time TEXT NOT NULL, logout TEXT)""")
+        conn.execute("""CREATE UNIQUE INDEX one_open_session
+            ON attendance(student,day) WHERE logout IS NULL""")
+        if legacy:
+            conn.execute("""INSERT INTO attendance(student,day,time,logout)
+                SELECT student,day,time,logout FROM daily_attendance""")
+            conn.execute("DROP TABLE daily_attendance")
+        conn.execute("PRAGMA user_version=1")
+
+
+
+@app.teardown_appcontext
+def close_db(error):
+    if "db" in g:
+        g.db.close()
+
+
+@app.before_request
+def local_only():
+    if request.method in ("POST", "DELETE") and request.headers.get("X-Attendance") != "1":
+        abort(403)
+
+
+@app.after_request
+def private(response):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+@app.get("/")
+def home():
+    return render_template("index.html")
+
+
+def selected_day():
+    try:
+        return date.fromisoformat(request.args.get("date", date.today().isoformat())).isoformat()
+    except ValueError:
+        abort(400)
+
+
+def roster(day):
+    rows = db().execute("""SELECT id,name,time,logout FROM students LEFT JOIN attendance
+        ON student=id AND day=? ORDER BY time DESC, session_id DESC, name COLLATE NOCASE""", (day,))
+    return [dict(row) for row in rows]
+
+
+@app.get("/roster")
+def students():
+    day = selected_day()
+    return jsonify(day=day, today=date.today().isoformat(), students=roster(day))
+
+
+def build_sheet():
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Attendance"
+    sheet.append(["Date", "Person ID", "Name", "Check-in", "Check-out", "Elapsed"])
+    for col, width in zip("ABCDEF", [17, 22, 32, 18, 18, 18]):
+        sheet.column_dimensions[col].width = width
+        cell = sheet[col+"1"]
+        cell.fill = PatternFill("solid", fgColor="142942")
+        cell.font = Font(bold=True, color="FFFFFF")
+    sheet.row_dimensions[1].height = 24
+    sheet.freeze_panes = "A2"
+    for i, row in enumerate(db().execute("""SELECT day,id,name,time,logout FROM attendance
+            JOIN students ON student=id ORDER BY day DESC,time,session_id"""), 2):
+        day, sid, name, login, logout = row
+        sheet.append([date.fromisoformat(day), sid, name, time.fromisoformat(login),
+                      time.fromisoformat(logout) if logout else None,
+                      f'=IF(E{i}="","",E{i}-D{i})'])
+        sheet[f"F{i}"].number_format = "[h]:mm:ss"
+    sheet.auto_filter.ref = sheet.dimensions
+    return book
+
+
+sheet_lock = Lock()
+
+
+def write_sheet():
+    path = app.config["DATABASE"].with_name("Attendance.xlsx")
+    with sheet_lock:
+        temp = path.with_suffix(".tmp")
+        build_sheet().save(temp)
+        temp.replace(path)
+    return path
+
+
+@app.get("/export")
+def export():
+    return send_file(write_sheet(), as_attachment=True)
+
+
+def next_action(conn, sid, day):
+    active = conn.execute("""SELECT 1 FROM attendance
+        WHERE student=? AND day=? AND logout IS NULL""", (sid, day)).fetchone()
+    return "check-out" if active else "check-in"
+
+
+@app.delete("/students/<student_id>")
+def remove(student_id):
+    with db() as conn:
+        conn.execute("DELETE FROM students WHERE id=?", (student_id,))
+    write_sheet()
+    return jsonify(ok=True)
+
+
+@app.post("/<any(enroll,scan,'check-in','check-out'):action>")
+def process(action):
+    photo = request.files.get("photo")
+    raw = photo.read() if photo else b""
+    try:
+        image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR) if raw else None
+        if image is None or min(image.shape[:2]) < 80:
+            raise ValueError
+        faces = extract(image)
+    except (cv2.error, ValueError):
+        return jsonify(error="Choose a clear JPG or PNG photo."), 400
+    with db() as conn:
+        if action != "scan":
+            conn.execute("BEGIN IMMEDIATE")
+        known = conn.execute("SELECT * FROM students").fetchall()
+        if action == "enroll":
+            name = request.form.get("name", "").strip()
+            sid = request.form.get("id", "").strip().upper()
+            if not re.fullmatch("[A-Z0-9][A-Z0-9_-]{0,31}", sid):
+                return jsonify(error="Use a person ID with letters, numbers, _ or -."), 400
+            if not name or not name[0].isalpha() or not name.isprintable() or len(name)>80:
+                return jsonify(error="Enter a name beginning with a letter."), 400
+            if len(faces) != 1:
+                return jsonify(error="Show one face clearly and move closer."), 400
+            vector = faces[0][1]
+            if any(s["id"] == sid or identify(vector, [s]) for s in known):
+                return jsonify(error="That ID or face is already registered."), 409
+            conn.execute("INSERT INTO students VALUES (?,?,?)", (sid, name, vector.tobytes()))
+            return jsonify(ok=True)
+        now = datetime.now()
+        day = now.date().isoformat()
+        if action == "scan":
+            results = []
+            for box, vector in faces:
+                match = identify(vector, known)
+                item = dict(box=box, name=None)
+                if match:
+                    sid = match["id"]
+                    item.update(name=match["name"], id=sid, next=next_action(conn, sid, day))
+                results.append(item)
+            return jsonify(faces=results, day=day)
+
+        if len(faces) != 1:
+            return jsonify(error="Show just one face and try again."), 400
+        match = identify(faces[0][1], known)
+        if not match or match["id"] != request.form.get("id"):
+            return jsonify(error="Face changed or unrecognized. Please try again."), 409
+        sid = match["id"]
+        if request.form.get("day") != day or action != next_action(conn, sid, day):
+            return jsonify(error="Check today’s log. This action is no longer available."), 409
+        clock = now.strftime("%H:%M:%S")
+        if action == "check-in":
+            conn.execute("INSERT INTO attendance(student,day,time) VALUES (?,?,?)",
+                         (sid, day, clock))
+        else:
+            conn.execute("UPDATE attendance SET logout=? WHERE student=? AND day=? AND logout IS NULL",
+                         (clock, sid, day))
+    write_sheet()
+    return jsonify(time=clock, day=day)
+
+
+if __name__ == "__main__":
+    with app.app_context():
+        write_sheet()
+    app.run(host="127.0.0.1", port=5055)

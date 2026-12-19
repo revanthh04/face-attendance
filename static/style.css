@@ -1,0 +1,64 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6fa;color:#172638;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+nav,main{width:min(1120px,92%);margin:auto}
+header{background:white;border-bottom:1px solid #dfe5eb}
+nav,.row,#stats div,.tools,strong,button{display:flex;align-items:center;justify-content:space-between;gap:10px}
+nav{height:72px;color:#637186;font-size:14px}
+nav span:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#14ab83;margin-right:9px}
+strong{font-size:22px;letter-spacing:-.8px;color:#142942}
+svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+strong svg{width:32px;stroke-width:2.7;color:#087c70}
+.hero{margin:36px 0 26px}
+#today,small,p{color:#637186;line-height:1.55;font-size:14px}
+h1,h2,p{margin:0}
+h1{font-size:36px;letter-spacing:-1.4px;margin-top:4px}
+h2{font-size:19px;letter-spacing:-.5px}
+button,a,input{font:inherit;border-radius:9px;border:1px solid #dbe2e9;background:white;padding:11px 14px;color:inherit}
+button,a{justify-content:center;font-size:14px;font-weight:600;cursor:pointer;text-decoration:none}
+button:hover,a:hover{filter:brightness(.95)}
+#add,#save{color:white;background:#08766a;padding:14px 20px;border:none}
+.grid{display:grid;grid-template-columns:1.85fr 1fr;gap:22px}
+section,dialog{background:white;border:1px solid #dfe5eb;border-radius:18px;padding:24px;box-shadow:0 3px 6px #17263805}
+#toggle{padding:4px 0;border:none;color:#526176}
+i{display:block;background:#acb6c2;padding:3px;width:43px;border-radius:18px}
+i:before{content:"";display:block;width:18px;height:18px;border-radius:50%;background:white}
+[aria-pressed=true] i{background:#08766a}
+[aria-pressed=true] i:before{margin-left:auto}
+.screen{position:relative;overflow:hidden;border-radius:12px;background:radial-gradient(ellipse at 50% 42%,#173c4c,transparent 65%),#0c1b2e;margin:18px 0 14px;color:white}
+#idle{padding:34px 12px;text-align:center;background-image:radial-gradient(#a2d6ef21 1px,transparent 1px);background-size:20px 20px}
+#idle svg{display:block;margin:auto;width:144px;color:#63e1ca;filter:drop-shadow(0 0 8px #20eacb60)}
+#idle b{display:block;margin:14px 0 5px;font-size:19px}
+#idle small{color:#c0d1df}
+video{width:100%;vertical-align:middle}
+#boxes{position:absolute;inset:0}
+#boxes div{position:absolute;border:2px solid var(--color);--color:#51ffd1}
+#boxes .unknown{--color:#ffd580}
+#boxes span{background:var(--color);color:#102136;padding:3px;white-space:nowrap}
+.summary{display:flex;flex-direction:column}
+#stats{margin:18px 0}
+#stats div{padding:15px 0;border-bottom:1px solid #e9edf1;color:#506078}
+#stats b{font-size:28px;color:#142942}
+#stats div:nth-child(2) b{color:#08766a}
+.summary p{margin-top:auto;background:#eef7f6;padding:16px;border-radius:10px;color:#31635f}
+.log{margin:22px 0 48px}
+.scroll{overflow:auto;margin:20px -24px 0}
+table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums;white-space:nowrap}
+td,th{padding:14px 24px;border-bottom:1px solid #edf0f4}
+th{background:#f6f8fa;color:#5c6a7c;font-size:13px}
+td button,#close{border:0;padding:4px;color:#9c4141}
+#empty{text-align:center;padding:30px 0 10px}
+dialog{width:min(420px,94%);color:inherit}
+dialog::backdrop{background:#0a1d3266}
+form,label{display:grid;gap:14px}
+label{gap:6px;font-weight:500;font-size:14px}
+input{width:100%;min-width:0}
+.tools input{width:auto;font-size:14px}
+#preview{max-height:210px;background:#102136}
+#error{color:#a13737}
+#close{font-size:24px;color:#546578}
+@media(max-width:800px){.grid{grid-template-columns:1fr}.log .row{align-items:flex-start;flex-direction:column}.tools{flex-wrap:wrap}h1{font-size:28px}section{padding:17px}.scroll{margin-inline:-17px}#add{padding:12px}.hero{margin:24px 0}.tools a,.tools input{padding:9px}}
+.actions{display:flex;gap:12px;margin-top:16px}
+.actions button{flex:1;background:#08766a;color:white;border-color:transparent}
+.actions #check-out:enabled{background:#183552}
+.actions button:disabled{background:#eff2f6;color:#68768a;cursor:default;filter:none}
+.actions button[aria-pressed=true]{outline:3px solid #4bcbb0;outline-offset:3px}
