@@ -3,7 +3,7 @@ const live = $('live'), preview = $('preview'), day = $('day'), modal = $('modal
 let generation = 0, today, busy = false
 async function api(url, method='GET', body) {
   const res = await fetch(url,{method,body,headers:{'X-Attendance':'1'}})
-  if(res.status===413) throw Error('Choose a photo smaller than 6 MB.')
+  if(res.status===413) throw Error('Choose a photo smaller than 4 MB.')
   if(!res.headers.get('content-type')?.includes('json')) throw Error('Request failed. Check the local server.')
   const data = await res.json()
   if(!res.ok) throw Error(data.error)

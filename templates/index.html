@@ -4,8 +4,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Presence · Attendance</title>
 <link rel="stylesheet" href="/static/style.css">
-<header><nav><strong><svg viewBox="0 0 32 32"><path d="M3 11V6Q3 3 6 3H11M21 3H26Q29 3 29 6V11M29 21V26Q29 29 26 29H21M11 29H6Q3 29 3 26V21M10 16l4 4 8-9"/></svg>Presence</strong><span>Local workspace</span></nav></header>
+<header><nav><strong><svg viewBox="0 0 32 32"><path d="M3 11V6Q3 3 6 3H11M21 3H26Q29 3 29 6V11M29 21V26Q29 29 26 29H21M11 29H6Q3 29 3 26V21M10 16l4 4 8-9"/></svg>Presence</strong><span>{{ "Hosted workspace" if config.HOSTED else "Local workspace" }}</span></nav></header>
 <main>
+{% if config.HOSTED %}<p style="margin-top:1rem">Camera frames are sent to Vercel for recognition. Only scan with permission. Times are in IST.</p>{% endif %}
 <div class="row hero"><div><div id="today"></div><h1>Attendance</h1></div><button id="add">＋ &nbsp; Add person</button></div>
 <div class="grid">
 <section class="camera">
@@ -34,7 +35,7 @@
 <video id="preview" autoplay muted playsinline hidden></video>
 <button type="button" id="useCam">Use camera</button>
 <label>Or choose a portrait<input type="file" id="file" accept="image/jpeg,image/png"></label>
-<small>Use one clear, front-facing face. Only enroll people with their permission. Face templates stay on this Mac.</small>
+<small>Use one clear, front-facing face. Only enroll people with their permission. {{ "Frames are processed on Vercel. Face templates and attendance are stored in private cloud storage." if config.HOSTED else "Face templates stay on this Mac." }}</small>
 <p id="error" role="alert"></p><button id="save">Save person</button>
 </form></dialog>
 <script src="/static/app.js"></script>

@@ -1,6 +1,7 @@
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from threading import Lock
+import io
 import os
 import re
 import sqlite3
@@ -21,9 +22,14 @@ os.umask(0o077)
 
 def db():
     if "db" not in g:
-        path = app.config["DATABASE"]
-        path.parent.mkdir(exist_ok=True)
-        g.db = sqlite3.connect(path)
+        if app.config.get("HOSTED"):
+            from hosted import load_snapshot
+            g.db = sqlite3.connect(":memory:")
+            load_snapshot(g.db)
+        else:
+            path = app.config["DATABASE"]
+            path.parent.mkdir(exist_ok=True)
+            g.db = sqlite3.connect(path)
         g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys=ON")
         if g.db.execute("PRAGMA user_version").fetchone()[0] == 0:
@@ -125,6 +131,8 @@ sheet_lock = Lock()
 
 
 def write_sheet():
+    if app.config.get("HOSTED"):
+        return
     path = app.config["DATABASE"].with_name("Attendance.xlsx")
     with sheet_lock:
         temp = path.with_suffix(".tmp")
@@ -135,6 +143,11 @@ def write_sheet():
 
 @app.get("/export")
 def export():
+    if app.config.get("HOSTED"):
+        output = io.BytesIO()
+        build_sheet().save(output)
+        output.seek(0)
+        return send_file(output, download_name="Attendance.xlsx", as_attachment=True)
     return send_file(write_sheet(), as_attachment=True)
 
 
@@ -211,6 +224,11 @@ def process(action):
                          (clock, sid, day))
     write_sheet()
     return jsonify(time=clock, day=day)
+
+
+if os.getenv("VERCEL") == "1":
+    from hosted import configure
+    configure(app)
 
 
 if __name__ == "__main__":

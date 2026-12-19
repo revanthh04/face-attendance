@@ -18,3 +18,9 @@ This is a local prototype for a trusted Mac. Anyone with access to the page can 
 Use Python 3.9–3.12. Create an environment with `python3 -m venv .venv`, install with `.venv/bin/python -m pip install -r requirements.txt` and test with `.venv/bin/python -m unittest -v`.
 
 The project follows the webcam attendance workflow from [Vatshayan's example](https://github.com/Vatshayan/Face-recognition-Attendance-System-Project). It uses Flask, SQLite and OpenCV with [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) and [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface). Model licenses are in models/. The similarity threshold and ambiguity margin in recognition.py are initial settings and need testing with the intended people and lighting.
+
+## Hosted version
+
+Vercel production runs Python 3.12 in Mumbai. Its sign-in protects the whole kiosk with one administrator account. Use a supervised device and close the private browser window when finished. It processes uploaded camera frames on the server and keeps a separate SQLite snapshot in private Vercel Blob. Excel downloads are generated on demand. Times use Asia/Kolkata. The hosted and desktop rosters are independent.
+
+The project needs a private store connected via BLOB_READ_WRITE_TOKEN and a PRESENCE_PASSWORD_HASH secret containing the SHA-256 digest of a randomly generated high-entropy administrator password. Use the matching store hostname in hosted.py. Never commit passwords, tokens, or data. Concurrent writes use the snapshot ETag. Refresh and check the log if a write conflicts. This implementation is intended for a small demonstration kiosk. Each scan reads the snapshot, so turn the camera off between users.
