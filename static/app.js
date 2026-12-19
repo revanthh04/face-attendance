@@ -7,7 +7,7 @@ async function api(url, method='GET', body) {
   if(res.status===413) throw Error('Choose a photo smaller than 4 MB.')
   if(!res.headers.get('content-type')?.includes('json')) throw Error('Request failed. Check the local server.')
   const data = await res.json()
-  if(!res.ok) throw Error(data.error)
+  if(!res.ok) throw Object.assign(Error(data.error),{status:res.status})
   return data
 }
 function duration(a,b) {
@@ -23,6 +23,16 @@ async function refresh() {
   $('today').textContent=new Date(today+'T12:00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})
   const list=current.students
   renderDirectory(list)
+  if(!$('month').value) $('month').value=today.slice(0,7)
+  const filter=$('report-person')
+  const previous=filter.value
+  filter.replaceChildren(new Option('All employees',''))
+  for(const person of new Map(list.map(s=>[s.id,s])).values()) {
+    filter.add(new Option(person.name+' · '+person.id,person.id))
+  }
+  filter.value=previous
+  if(filter.selectedIndex===-1) filter.selectedIndex=0
+  showHours()
   $('stats').replaceChildren()
   const registered=new Set(list.map(s=>s.id))
   const present=new Set(list.filter(s=>s.time && !s.logout).map(s=>s.id))
@@ -59,6 +69,8 @@ function stop() {
   }
   if(!live) return
   selectAction(null)
+  $('instruction').hidden=true
+  $('practice').disabled=false
   $('check-in').disabled=$('check-out').disabled=false
   $('boxes').replaceChildren()
   $('idle').hidden=false
@@ -85,7 +97,18 @@ async function start(video, action=null) {
       $('idle').hidden=true
       $('power').textContent='Camera on'
       $('toggle').setAttribute('aria-pressed','true')
-      scan(token)
+      if(action==='practice') {
+        $('check-in').disabled=$('check-out').disabled=$('practice').disabled=true
+        try {
+          await checkMovement(token,'practice')
+          if(token===generation) {
+            stop()
+            $('status').textContent='Practice passed. No attendance recorded.'
+          }
+        } catch(error) {
+          if(token===generation) { stop(); $('status').textContent=error.message }
+        }
+      } else scan(token)
     }
   } catch(e) {
     if(generation===token) {
@@ -138,6 +161,7 @@ async function scan(token) {
         }[candidate.next])
     if($('status').textContent!==status) $('status').textContent=status
   } catch(e) {
+    if(token===generation && e.status===403) { stop(); $('status').textContent=e.message; return }
     if(token===generation) candidate=null
     if(token===generation) $('status').textContent=e.message
   }
@@ -162,12 +186,26 @@ async function mark(action) {
   if(!confirm(label+' for '+person.name+' ('+person.id+')?')) return
   const token=++generation
   candidate=null
-  $('check-in').disabled=$('check-out').disabled=true
+  $('check-in').disabled=$('check-out').disabled=$('practice').disabled=true
   $('status').textContent='Verifying face…'
   try {
     const body=new FormData()
     body.append('id',person.id)
     body.append('day',person.day)
+    if(person.gps) {
+      if(!confirm('Verify your current location for attendance? Coordinates are sent for this check only.')) throw Error('Location check canceled.')
+      $('status').textContent='Checking your location…'
+      const position=await locate()
+      if(token!==generation) return
+      for(const key of ['latitude','longitude','accuracy']) body.set(key,position.coords[key])
+      body.set('timestamp',position.timestamp)
+    }
+    if(person.motion) {
+      const proof=await checkMovement(token,'attendance')
+      if(token!==generation) return
+      body.set('token',proof)
+      $('instruction').textContent='Hold still…'
+    }
     body.append('photo',await frame(live))
     if(token!==generation) return
     const result=await api('/'+action,'POST',body)
@@ -185,6 +223,7 @@ async function mark(action) {
   }
 }
 if(live) {
+  $('practice').onclick=()=>start(live,'practice')
   $('check-in').onclick=()=>mark('check-in')
   $('check-out').onclick=()=>mark('check-out')
   $('toggle').onclick=()=>live.srcObject ? stop() : start(live)
@@ -313,6 +352,17 @@ function setupCode(row,id) {
       } catch (error) { feedback.textContent = error.message }
     } finally { copy.disabled = false }
   }
+  const reset=row.querySelector('.rotate')
+  reset.onclick=async()=>{
+    if(!confirm('Replace the code for '+id+'? Their current code and active sign-ins will stop working. Attendance will be preserved.')) return
+    hideCode()
+    reset.disabled=copy.disabled=show.disabled=true
+    try {
+      await api('/admin/employee-code/'+encodeURIComponent(id)+'/reset','POST')
+      feedback.textContent='New code ready. Share it privately.'
+    } catch(error) { feedback.textContent=error.message }
+    finally { reset.disabled=copy.disabled=show.disabled=false }
+  }
   row.hideCode=hideCode
 }
 if (modal) {
@@ -322,4 +372,149 @@ if (modal) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) hideCodes() })
   window.addEventListener('pagehide', hideCodes)
   $('logout').addEventListener('click', hideCodes)
+}
+
+async function checkMovement(token,mode) {
+  const message=$('instruction')
+  message.hidden=false
+  $('boxes').replaceChildren()
+  $('status').textContent='Follow the instructions on the camera preview.'
+  message.textContent='Look straight at the camera.'
+  let proof=''
+  const deadline=Date.now()+40000
+  while(token===generation && Date.now()<deadline) {
+    const body=new FormData()
+    body.set('photo',await frame(live))
+    if(token!==generation) return
+    body.set('movement',mode)
+    body.set('token',proof)
+    const result=await api('/scan','POST',body)
+    if(token!==generation) return
+    const challenge=result.faces[0]?.challenge
+    if(challenge?.error) throw Error(challenge.error)
+    if(challenge?.done) return challenge.token
+    if(challenge?.token) proof=challenge.token
+    message.textContent=challenge?.prompt || (result.faces.length>1
+      ? 'Only one person should be in view.' : 'Keep your face visible and well lit.')
+    await new Promise(resolve=>setTimeout(resolve,280))
+  }
+  throw Error('Movement check timed out. Please try again.')
+}
+
+function locate() {
+  return new Promise((resolve,reject)=>{
+    if(!navigator.geolocation) return reject(Error('Location is unavailable in this browser.'))
+    navigator.geolocation.getCurrentPosition(resolve,
+      ()=>reject(Error('Could not get your location. Allow precise location and retry.')),
+      {enableHighAccuracy:true,timeout:15000,maximumAge:0})
+  })
+}
+
+if($('checks')) {
+  const form=$('checks'), fields=form.elements, status=$('rules-status')
+  let current
+  function displayRules(rules) {
+    current=rules
+    const labels=[]
+    if(rules.station!=='off') labels.push('Approved device')
+    if(rules.motion) labels.push('Head turn')
+    if(rules.gps) labels.push('Location')
+    $('rules-summary').textContent=labels.join(' · ') || 'Face and code only'
+    $('station-state').textContent={
+      here:'This browser is the approved station.',
+      elsewhere:'Only the previously registered browser can record attendance.',
+      off:'Off · Employees can use their own devices.'
+    }[rules.station]
+    $('register').disabled=false
+    $('register').textContent=rules.station==='here' ? 'Renew registration' : 'Register this browser'
+    $('disable-station').hidden=rules.station==='off'
+    for(const key of ['motion','gps']) fields[key].checked=!!rules[key]
+    for(const key of ['latitude','longitude','radius']) fields[key].value=rules[key]??''
+    fields.gps.onchange()
+    $('save-rules').disabled=false
+  }
+  fields.gps.onchange=()=>{
+    $('coordinates').hidden=!fields.gps.checked
+    fields.latitude.required=fields.longitude.required=fields.gps.checked
+  }
+  $('locate').onclick=async()=>{
+    try {
+      const position=await locate()
+      for(const key of ['latitude','longitude']) fields[key].value=position.coords[key].toFixed(6)
+      $('accuracy').textContent='Reported accuracy ±'+Math.ceil(position.coords.accuracy)+' m. Save to use this location.'
+    } catch(e) { $('accuracy').textContent=e.message }
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    if(!confirm('Apply these checks to all employee check-ins and checkouts?')) return
+    $('save-rules').disabled=true
+    try {
+      displayRules(await api('/admin/checks','POST',new FormData(form)))
+      status.textContent='Attendance settings saved.'
+    } catch(e) { status.textContent=e.message }
+    finally { $('save-rules').disabled=false }
+  }
+  async function station(action) {
+    if(!confirm(action==='register'
+      ? 'Restrict attendance to this browser on this device? All other browsers will be blocked.'
+      : 'Allow employees to record attendance from other devices?')) return
+    const body=new FormData()
+    body.set('action',action)
+    $('register').disabled=$('disable-station').disabled=true
+    try {
+      await api('/admin/station','POST',body)
+      const saved=await api('/admin/checks')
+      displayRules(saved)
+      status.textContent=saved.station===(action==='register'?'here':'off')
+        ? 'Device setting verified.' : 'Browser registration failed. Check cookies or disable the restriction.'
+    } catch(e) { status.textContent=e.message }
+    finally { $('register').disabled=$('disable-station').disabled=false }
+  }
+  $('register').onclick=()=>station('register')
+  $('disable-station').onclick=()=>station('disable')
+  api('/admin/checks').then(displayRules).catch(e=>status.textContent=e.message)
+}
+
+function totalTime(seconds) {
+  return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
+    .map(n=>String(n).padStart(2,'0')).join(':')
+}
+
+let reportRequest=0, clearHours
+async function showHours() {
+  const requestId=++reportRequest
+  const params=new URLSearchParams({month:$('month').value})
+  if($('report-person')?.value) params.set('id',$('report-person').value)
+  if(modal) $('monthly-export').href='/export?'+params
+  $('hours-table').hidden=true
+  $('daily').replaceChildren()
+  $('hours-caption').textContent='Loading hours…'
+  try {
+    const result=await api('/hours?'+params)
+    if(requestId!==reportRequest) return
+    $('hours-caption').textContent=result.rows.length
+      ? totalTime(result.seconds)+' completed · Excludes open sessions and gaps between visits.'
+      : 'No attendance recorded for this month.'
+    for(const item of result.rows) {
+      const tr=$('daily').insertRow()
+      const cells=[item.day]
+      if(modal) cells.push(item.name+' · '+item.id)
+      cells.push(item.arrival,item.departure || 'Open',item.sessions,totalTime(item.seconds))
+      for(const value of cells) tr.insertCell().textContent=value
+    }
+    $('hours-table').hidden=!result.rows.length
+    if(!modal) {
+      clearTimeout(clearHours)
+      clearHours=setTimeout(()=>{
+        $('daily').replaceChildren()
+        $('hours-table').hidden=true
+        $('hours-caption').textContent='Select View hours to refresh.'
+      },60000)
+    }
+  } catch(e) { if(requestId===reportRequest) $('hours-caption').textContent=e.message }
+}
+if($('month')) {
+  $('month').onchange=showHours
+  if(modal) $('report-person').onchange=showHours
+  else $('view-hours').onclick=showHours
 }

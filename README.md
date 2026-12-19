@@ -11,11 +11,24 @@ Each enrollment has a unique random code in the private database. Existing emplo
 3. Choose **Check in** on arrival or **Check out** before leaving, then confirm your name and ID. Stay in view for a second face check. Camera switches and preview scans never mark attendance. Each person can start another session after checking out. Each session has its own row and elapsed time in the log and Excel. Overnight shifts are not supported.
 4. As an admin, select a date to see that day's entries against the current roster. **Excel · all dates** downloads a snapshot. The automatic copy in `data/Attendance.xlsx` is rebuilt on startup, attendance changes, removal and export. Reopen to refresh it. Save edits to a separate copy.
 
+## Attendance settings
+
+Open **Attendance settings** in the admin dashboard. All additional checks start off so existing employees can still sign in.
+
+- **Approved device only** restricts scans to one browser profile. Register a dedicated, supervised device inside the building, then sign out of admin. Registration takes effect immediately. Do not use private browsing. The cookie lasts 180 days and survives sign-out. Registering a replacement revokes the previous browser. If the cookie is lost, sign in as admin to register again or disable the restriction. This controls the browser used, not its physical location.
+- **Require a head turn** asks for a forward pose, a random left or right turn, then a forward pose with the same identity. Employees can try **Practice head turn** without recording attendance. Try this with real users and lighting before requiring it. This basic movement check cannot establish liveness against sophisticated replays.
+- **Require location** checks the browser's current coordinates and reported accuracy against the saved office and radius. Use the location button only at the office, check its accuracy and save. Browser location can be inaccurate or spoofed. Exact employee coordinates are not stored by the app. Do not use GPS alone for adjacent buildings.
+- **Reset code** replaces one person's code and revokes previous employee sessions without deleting attendance. Share the new code privately.
+
+## Hours and reports
+
+**My hours** is available for five minutes after a successful check-in, checkout or practice head turn. The employee view hides the displayed results after one minute. Sign out between people. Admins can filter **Monthly report** by month and employee and download the session list and daily totals. Completed hours sum closed sessions, excluding gaps and sessions still open.
+
 ## Privacy and limits
 
 Enroll only consenting people. Camera frames go to the local Python process. The app keeps face descriptors, names, IDs and records in `data/attendance.sqlite` and does not archive photos. Protect the data directory and any exported copies. Remove permanently deletes the person's template and attendance history from the app. Previously downloaded copies remain.
 
-This is a local prototype for a trusted Mac. Only admins can access the roster, enrollment, removal and export. The scanner lacks anti-spoofing. A photograph can trigger a match. Verify important attendance decisions manually.
+This is a local prototype for a trusted Mac. Only admins can access the roster, enrollment, removal and export. A photograph can trigger a face match. Keep the station supervised even when the movement check is enabled. Verify important attendance decisions manually.
 
 ## Development
 

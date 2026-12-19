@@ -13,13 +13,15 @@
 <div class="row"><h2>Face scanner</h2><button id="toggle" aria-pressed="false"><span id="power">Camera off</span><i></i></button></div>
 <div class="screen">
 <div id="idle"><svg viewBox="0 0 160 160"><path stroke-width="3" d="M15 46V25Q15 15 25 15H46 M114 15H135Q145 15 145 25V46 M145 114V135Q145 145 135 145H114 M46 145H25Q15 145 15 135V114"/><g stroke-width="1.3"><path d="M39 61L48 37 80 26 112 37 121 61 115 101 98 122 80 131 62 122 45 101Z M39 61L62 57 80 64 98 57 121 61 102 82 80 94 58 82Z M48 37L62 57 58 82 45 101 69 106 80 131 91 106 115 101 102 82 98 57 112 37 M62 57L80 26 98 57 M80 64L72 90 80 94 88 90Z M58 82L69 106H91L102 82 M69 106L80 94 91 106"/></g><path stroke="white" d="M8 75H152"/></svg><b>Ready to scan</b><small>Choose Check in or Check out to start the camera.</small></div>
-<video id="live" muted autoplay playsinline hidden></video><div id="boxes"></div>
+<video id="live" muted autoplay playsinline hidden></video><div id="boxes"></div><b id="instruction" hidden></b>
 </div>
 <p id="status" role="status">Camera off. No attendance changes.</p>
 <div class="actions">
 <button id="check-in">Check in</button>
 <button id="check-out">Check out</button>
 </div>
+<button id="practice">Practice head turn</button>
+<small>Practice verifies your face without recording attendance.</small>
 </section>
 {% else %}
 <section class="directory">
@@ -34,6 +36,7 @@
 <div class="tools">
 <button class="show-code" aria-expanded="false">Show code</button>
 <button class="copy-code">Copy code</button>
+<button class="rotate">Reset code</button>
 <button class="remove">Remove</button>
 </div>
 <div class="code-feedback" role="status"></div>
@@ -46,10 +49,52 @@
 <p>To mark your own attendance, copy your code, sign out and choose Employee.</p>
 </section>{% endif %}
 </div>
-{% if admin %}<section class="log"><div class="row"><h2>Attendance log</h2><div class="tools"><input type="date" id="day" aria-label="View date"><a href="/export">↓ &nbsp; Excel · all dates</a></div></div>
+{% if admin %}
+<section class="checks">
+<details id="rules">
+<summary>Attendance settings <span id="rules-summary"></span></summary>
+<div class="check-grid">
+<div>
+<h3>Approved device only</h3>
+<p id="station-state"></p>
+<p>Register a supervised browser inside the building. This replaces any previous station and restricts attendance to this browser for everyone. Signing out keeps it registered.</p>
+<div class="tools"><button id="register" disabled>Register this browser</button><button id="disable-station" hidden>Disable restriction</button></div>
+<small>Clearing cookies or reaching 180 days requires registration again. Admin access stays available from other devices.</small>
+</div>
+<form id="checks">
+<label class="option"><input name="motion" type="checkbox">Require a head turn</label>
+<p>Employees can practice before you enable this. The movement check is a basic safeguard against still photos.</p>
+<label class="option"><input name="gps" type="checkbox">Require location within a radius</label>
+<p>GPS may include adjacent buildings. Employee coordinates are checked only during attendance and are not saved.</p>
+<fieldset id="coordinates" hidden>
+<button type="button" id="locate">Use my current location</button>
+<small id="accuracy"></small>
+<label>Latitude<input name="latitude" type="number" min="-90" max="90" step="any"></label>
+<label>Longitude<input name="longitude" type="number" min="-180" max="180" step="any"></label>
+<label>Radius in metres<input name="radius" type="number" min="10" max="100000" step="1"></label>
+</fieldset>
+<button id="save-rules" disabled>Save checks</button>
+</form>
+</div>
+<p role="status" id="rules-status"></p>
+</details>
+</section>
+<section class="log"><div class="row"><h2>Attendance log</h2><div class="tools"><input type="date" id="day" aria-label="View date"><a href="/export">↓ &nbsp; Excel · all dates</a></div></div>
 <div class="scroll"><table><thead><tr><th>Person</th><th>ID</th><th>Check-in</th><th>Check-out</th><th>Elapsed</th></tr></thead><tbody id="rows"></tbody></table></div>
 <p id="empty">No people registered yet. Add a person to get started.</p>
 </section>{% endif %}
+<section class="log hours">
+<div class="row"><h2>{{ "Monthly report" if admin else "My hours" }}</h2>
+<div class="tools">
+{% if admin %}<select id="report-person" aria-label="Filter employee"><option value="">All employees</option></select>{% endif %}
+<input type="month" id="month" aria-label="Report month" value="{{ today[:7] if today else '' }}">
+{% if admin %}<a id="monthly-export" href="/export">Download month</a>{% else %}<button id="view-hours">View hours</button>{% endif %}
+</div></div>
+<p id="hours-caption" role="status">{% if not admin %}Verify your face by checking in, checking out or completing practice. You can then view your hours for five minutes.{% endif %}</p>
+<div class="scroll" id="hours-table" hidden><table>
+<thead><tr><th>Date</th>{% if admin %}<th>Employee</th>{% endif %}<th>First in</th><th>Last out</th><th>Sessions</th><th>Hours</th></tr></thead>
+<tbody id="daily"></tbody></table></div>
+</section>
 </main>
 {% if admin %}<dialog id="modal"><form id="form">
 <div class="row"><h2>Add person</h2><button type="button" id="close" aria-label="Close">×</button></div>

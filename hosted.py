@@ -54,7 +54,9 @@ def configure(app):
     @app.after_request
     def persist(response):
         if (response.status_code == 200 and "db" in g and
-                (request.endpoint == "remove" or (request.endpoint == "process"
+                (request.endpoint in {"remove", "reset_code", "change_station"} or
+                 (request.endpoint == "attendance_checks" and request.method == "POST") or
+                 (request.endpoint == "process"
                  and request.view_args["action"] != "scan"))):
             try:
                 save_snapshot()
@@ -63,6 +65,6 @@ def configure(app):
                 response = jsonify(error="Save could not be confirmed. Refresh the log before retrying.")
                 response.status_code = 503
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Permissions-Policy"] = "camera=(self), microphone=()"
+        response.headers["Permissions-Policy"] = "camera=(self), geolocation=(self), microphone=()"
         response.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         return response

@@ -86,3 +86,26 @@ input{width:100%;min-width:0}
 .roles a{flex:1;text-align:center;background:transparent;border:none;color:#506078}
 .roles a[aria-current=page]{background:white;color:#08766a;box-shadow:0 1px 4px #13283d1c}
 @media(max-width:480px){nav .tools span{display:none}}
+.checks{margin-top:22px}
+.checks summary{cursor:pointer;font-size:18px;font-weight:650}
+#rules-summary{font-size:14px;margin-left:10px;color:#08766a;font-weight:500}
+.check-grid{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-top:24px}
+.check-grid h3{margin:0}
+.check-grid .tools{margin:15px 0;flex-wrap:wrap;justify-content:flex-start}
+.check-grid .option{display:flex;align-items:center;font-weight:650;font-size:16px}
+.check-grid input[type=checkbox]{width:18px;height:18px;accent-color:#08766a}
+.check-grid p{margin:6px 0}
+.check-grid fieldset{border:0;padding:0;min-width:0}
+.check-grid fieldset label{margin-top:10px}
+#rules-status{color:#08766a;margin-top:14px;font-weight:600}
+#station-state{font-weight:600;color:#08766a}
+#save-rules{background:#08766a;color:white}
+#practice{margin:15px 0 6px;width:100%}
+#instruction{position:absolute;bottom:6%;left:4%;right:4%;padding:12px;border-radius:10px;background:#0c1b2ee8;text-align:center;font-size:18px}
+button[hidden]{display:none}
+@media(max-width:800px){.check-grid{grid-template-columns:1fr}.check-grid .tools{flex-wrap:wrap}}
+.hours .tools,.hours .row{flex-wrap:wrap}
+.hours select{font:inherit;max-width:230px;padding:10px;background:white;color:inherit;border-radius:9px;border:1px solid #dbe2e9}
+#hours-caption{margin-top:14px}
+#hours-table{max-height:390px}
+#hours-table th{position:sticky;top:0}

@@ -56,7 +56,7 @@ def configure_access(app, db):
             return jsonify(error="Please sign in again."), 401
         scanner = (request.endpoint == "process" and
                    request.view_args["action"] in {"scan", "check-in", "check-out"})
-        if scanner and role == "employee":
+        if (scanner or request.endpoint == "hours") and role == "employee":
             return
         if not scanner and role == "admin":
             return

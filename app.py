@@ -5,6 +5,8 @@ import io
 import os
 import re
 import sqlite3
+from time import time as timestamp
+import secrets
 from datetime import date, datetime, time
 from pathlib import Path
 
@@ -12,7 +14,8 @@ import cv2
 import numpy as np
 from flask import Flask, send_file, abort, g, jsonify, request, session
 
-from access import assign_code, configure_access, local_credentials
+from access import digest, assign_code, configure_access, local_credentials
+from checks import location_error, movement, settings, update_settings
 from recognition import extract, identify
 
 app = Flask(__name__)
@@ -41,6 +44,11 @@ def db():
                 # Persist the migration even when the first request is a read.
                 from hosted import save_snapshot
                 save_snapshot()
+        g.db.execute("""CREATE TABLE IF NOT EXISTS station(
+            singleton INTEGER PRIMARY KEY, token_hash TEXT NOT NULL)""")
+        g.db.execute("""CREATE TABLE IF NOT EXISTS rules(
+            singleton INTEGER PRIMARY KEY, motion INTEGER, gps INTEGER,
+            latitude REAL, longitude REAL, radius REAL)""")
     return g.db
 
 
@@ -119,7 +127,43 @@ def students():
     return jsonify(day=day, today=date.today().isoformat(), students=roster(day))
 
 
-def build_sheet():
+def report_month():
+    value = request.args.get("month", date.today().strftime("%Y-%m"))
+    if not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", value):
+        abort(400)
+    return value
+
+
+def daily_totals(conn, month, employee):
+    rows = conn.execute("""SELECT day,id,name,MIN(time) AS arrival,
+        CASE WHEN COUNT(logout)=COUNT(*) THEN MAX(logout) END AS departure,
+        COUNT(*) AS sessions, SUM(COALESCE(strftime('%s',logout)-strftime('%s',time),0)) AS seconds
+        FROM attendance JOIN students ON id=student
+        WHERE day LIKE ? AND (? IS NULL OR student=?)
+        GROUP BY day,id ORDER BY day DESC,name,id""", (month+"-%", employee, employee))
+    return [dict(row) for row in rows]
+
+
+@app.get("/hours")
+def hours():
+    month = report_month()
+    conn = db()
+    if session.get("role") == "employee":
+        owner = conn.execute("SELECT student FROM employee_codes WHERE binding=?",
+                             (session.get("binding"),)).fetchone()
+        if not owner:
+            session.clear()
+            return jsonify(error="Sign in again."), 401
+        if session.get("verified_until", 0) <= timestamp():
+            return jsonify(error="Check in, check out or complete a practice head turn to view your hours."), 403
+        sid = owner["student"]
+    else:
+        sid = request.args.get("id") or None
+    rows = daily_totals(conn, month, sid)
+    return jsonify(month=month, rows=rows, seconds=sum(row["seconds"] for row in rows))
+
+
+def build_sheet(month=None, employee=None):
     book = Workbook()
     sheet = book.active
     sheet.title = "Attendance"
@@ -132,13 +176,28 @@ def build_sheet():
     sheet.row_dimensions[1].height = 24
     sheet.freeze_panes = "A2"
     for i, row in enumerate(db().execute("""SELECT day,id,name,time,logout FROM attendance
-            JOIN students ON student=id ORDER BY day DESC,time,session_id"""), 2):
+            JOIN students ON student=id WHERE (? IS NULL OR day LIKE ?)
+            AND (? IS NULL OR student=?) ORDER BY day DESC,time,session_id""",
+            (month, (month or "")+"-%", employee, employee)), 2):
         day, sid, name, login, logout = row
         sheet.append([date.fromisoformat(day), sid, name, time.fromisoformat(login),
                       time.fromisoformat(logout) if logout else None,
                       f'=IF(E{i}="","",E{i}-D{i})'])
         sheet[f"F{i}"].number_format = "[h]:mm:ss"
     sheet.auto_filter.ref = sheet.dimensions
+    if month:
+        summary = book.create_sheet("Daily totals")
+        summary.append(["Day", "Person ID", "Name", "First in", "Last out", "Sessions", "Completed hours"])
+        for col, width in zip("ABCDEFG", [17, 22, 32, 16, 16, 14, 24]):
+            summary.column_dimensions[col].width = width
+            summary[col+"1"].fill = PatternFill("solid", fgColor="142942")
+            summary[col+"1"].font = Font(bold=True, color="FFFFFF")
+        for i, row in enumerate(daily_totals(db(), month, employee), 2):
+            summary.append([row["day"], row["id"], row["name"], row["arrival"],
+                            row["departure"] or "Open", row["sessions"], row["seconds"]/86400])
+            summary[f"G{i}"].number_format = "[h]:mm:ss"
+        summary.freeze_panes = "A2"
+        summary.auto_filter.ref = summary.dimensions
     return book
 
 
@@ -158,11 +217,12 @@ def write_sheet():
 
 @app.get("/export")
 def export():
-    if app.config.get("HOSTED"):
+    month = report_month() if "month" in request.args else None
+    if month or app.config.get("HOSTED"):
         output = io.BytesIO()
-        build_sheet().save(output)
+        build_sheet(month, request.args.get("id") or None).save(output)
         output.seek(0)
-        return send_file(output, download_name="Attendance.xlsx", as_attachment=True)
+        return send_file(output, download_name=f"Attendance-{month}.xlsx" if month else "Attendance.xlsx", as_attachment=True)
     return send_file(write_sheet(), as_attachment=True)
 
 
@@ -170,6 +230,53 @@ def next_action(conn, sid, day):
     active = conn.execute("""SELECT 1 FROM attendance
         WHERE student=? AND day=? AND logout IS NULL""", (sid, day)).fetchone()
     return "check-out" if active else "check-in"
+
+
+def station_status(conn):
+    row = conn.execute("SELECT token_hash FROM station WHERE singleton=1").fetchone()
+    if not row:
+        return "off"
+    token = request.cookies.get("presence_station", "")
+    return "here" if secrets.compare_digest(row[0], digest(token)) else "elsewhere"
+
+
+@app.post("/admin/station")
+def change_station():
+    action = request.form.get("action")
+    if action not in ("register", "disable"):
+        return jsonify(error="Choose a station action."), 400
+    response = jsonify(station="here" if action == "register" else "off")
+    with db() as conn:
+        if action == "register":
+            token = secrets.token_urlsafe(32)
+            conn.execute("INSERT OR REPLACE INTO station VALUES (1,?)", (digest(token),))
+            response.set_cookie("presence_station", token, max_age=180*86400,
+                                httponly=True, secure=bool(app.config.get("HOSTED")), samesite="Strict")
+        else:
+            conn.execute("DELETE FROM station")
+            response.delete_cookie("presence_station")
+    return response
+
+
+@app.route("/admin/checks", methods=["GET", "POST"])
+def attendance_checks():
+    with db() as conn:
+        if request.method == "POST":
+            try:
+                update_settings(conn, request.form)
+            except ValueError as error:
+                return jsonify(error=str(error)), 400
+        return jsonify(**settings(conn), station=station_status(conn))
+
+
+@app.post("/admin/employee-code/<sid>/reset")
+def reset_code(sid):
+    with db() as conn:
+        deleted = conn.execute("DELETE FROM employee_codes WHERE student=?", (sid,))
+        if not deleted.rowcount:
+            return jsonify(error="Employee no longer registered."), 404
+        assign_code(conn, sid)
+    return jsonify(ok=True)
 
 
 @app.delete("/students/<student_id>")
@@ -182,6 +289,8 @@ def remove(student_id):
 
 @app.post("/<any(enroll,scan,'check-in','check-out'):action>")
 def process(action):
+    if action != "enroll" and station_status(db()) == "elsewhere":
+        return jsonify(error="Use the approved on-site browser to record attendance."), 403
     photo = request.files.get("photo")
     raw = photo.read() if photo else b""
     try:
@@ -217,14 +326,25 @@ def process(action):
             return jsonify(error="Please sign in with your current employee code."), 401
         now = datetime.now()
         day = now.date().isoformat()
+        if station_status(conn) == "elsewhere":
+            return jsonify(error="Use the approved on-site browser to record attendance."), 403
+        rules = settings(conn)
         if action == "scan":
             results = []
-            for box, vector in faces:
+            for box, vector, yaw in faces:
                 match = identify(vector, known)
                 item = dict(box=box, name=None)
                 if match and match["id"] == owner["student"] and len(faces) == 1:
                     sid = match["id"]
-                    item.update(name=match["name"], id=sid, next=next_action(conn, sid, day))
+                    next_step = next_action(conn, sid, day)
+                    item.update(name=match["name"], id=sid, next=next_step,
+                                gps=bool(rules["gps"]), motion=bool(rules["motion"]))
+                    mode = request.form.get("movement")
+                    if mode in ("practice", "attendance"):
+                        item["challenge"] = movement(conn, sid, day, next_step, yaw,
+                            request.form.get("token"), mode == "practice")
+                        if item["challenge"].get("done") and mode == "practice":
+                            session["verified_until"] = timestamp() + 300
                 results.append(item)
             return jsonify(faces=results, day=day)
 
@@ -236,6 +356,13 @@ def process(action):
         sid = match["id"]
         if request.form.get("day") != day or action != next_action(conn, sid, day):
             return jsonify(error="Check today’s log. This action is no longer available."), 409
+        if rules["motion"]:
+            result = movement(conn, sid, day, action, faces[0][2], request.form.get("token"), False)
+            if not result.get("done"):
+                return jsonify(error="Complete the head-turn check before recording attendance."), 409
+        error = location_error(rules, request.form)
+        if error:
+            return jsonify(error=error), 409
         clock = now.strftime("%H:%M:%S")
         if action == "check-in":
             conn.execute("INSERT INTO attendance(student,day,time) VALUES (?,?,?)",
@@ -244,6 +371,7 @@ def process(action):
             conn.execute("UPDATE attendance SET logout=? WHERE student=? AND day=? AND logout IS NULL",
                          (clock, sid, day))
     write_sheet()
+    session["verified_until"] = timestamp() + 300
     return jsonify(time=clock, day=day)
 
 

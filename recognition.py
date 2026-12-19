@@ -10,6 +10,13 @@ recognizer = cv2.FaceRecognizerSF.create(str(MODELS / "sface.onnx"), "")
 lock = Lock()
 
 
+def head_offset(face):
+    # Project nose displacement onto the eye line, independent of scale and roll.
+    eye_a, eye_b, nose = face[4:10].reshape(3, 2)
+    axis = eye_b - eye_a
+    return float((nose - (eye_a + eye_b)/2) @ axis / max(float(axis @ axis), 1))
+
+
 def extract(image):
     """Return normalized bounding boxes and unit-length face descriptors."""
     height, width = image.shape[:2]
@@ -30,7 +37,7 @@ def extract(image):
             vector = recognizer.feature(crop).flatten()
             vector /= max(np.linalg.norm(vector), 1e-8)
             box = (face[:4] / [width, height, width, height]).tolist()
-            results.append((box, vector))
+            results.append((box, vector, head_offset(face)))
     return results
 
 

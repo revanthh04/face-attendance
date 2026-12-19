@@ -57,12 +57,12 @@ class AttendanceTest(unittest.TestCase):
         self.assertIn(b'id="add"',self.client.get("/admin").data)
         self.assertEqual(len(self.client.get("/roster").json["students"]),1)
 
-    def send(self, ids, name=None, when="2026-12-19 09:00:00", action="scan", sid="A"):
-        faces = [([0,0,1,1],np.eye(4,dtype=np.float32)[i]) for i in ids]
+    def send(self, ids, name=None, when="2026-12-19 09:00:00", action="scan", sid="A", yaw=0, **fields):
+        faces = [([0,0,1,1],np.eye(4,dtype=np.float32)[i],yaw) for i in ids]
         with patch("app.extract", return_value=faces), patch("app.datetime") as clock:
             clock.now.return_value = datetime.fromisoformat(when)
             return self.client.post("/enroll" if name else "/"+action, headers=self.headers,
-                data={"photo":(io.BytesIO(self.image),"face.jpg"),"name":name or "", "id":name or sid, "day":when[:10]})
+                data={"photo":(io.BytesIO(self.image),"face.jpg"),"name":name or "", "id":name or sid, "day":when[:10],**fields})
 
     def switch(self,sid):
         self.login("admin","fixture")
@@ -170,3 +170,102 @@ class AttendanceTest(unittest.TestCase):
         self.assertEqual(sheet.max_row,4)
         self.assertEqual(str(sheet["E2"].value),"10:00:00")
         self.assertEqual(str(sheet["E4"].value),"12:00:00")
+
+    def post_admin(self, path, **fields):
+        return self.client.post('/admin/'+path, data=fields, headers=self.headers)
+
+    def test_station(self):
+        self.send([0],"A")
+        code=self.client.get("/admin/employee-code/A").json["code"]
+        other=app.test_client()
+        other.post("/login",headers=self.headers,data=dict(role='employee',password=code))
+        self.assertEqual(self.post_admin("station",action="register").json['station'],"here")
+        self.assertEqual(self.client.get('/admin/checks').json['station'],'here')
+        self.client.post('/logout',headers=self.headers)
+        self.login('employee',code)
+        self.assertEqual(self.send([0],action="check-in").status_code,200)
+        for action in ('scan','check-in','check-out'):
+            self.assertEqual(other.post('/'+action,headers=self.headers).status_code,403)
+        self.assertEqual(self.post_admin('station',action='disable').status_code,403)
+        self.login('admin','fixture')
+        self.post_admin('station',action='disable')
+        self.assertEqual(self.client.get('/admin/checks').json['station'],'off')
+
+    def test_rotation(self):
+        self.send([0],"A")
+        original=self.client.get('/admin/employee-code/A').json['code']
+        admin=app.test_client()
+        admin.post('/login',headers=self.headers,data=dict(role='admin',username='Test Admin',password='fixture'))
+        self.login('employee',original)
+        self.assertEqual(self.send([0],action='check-in').status_code,200)
+        endpoint='/admin/employee-code/A/reset'
+        self.assertEqual(self.client.post(endpoint,headers=self.headers).status_code,403)
+        self.assertEqual(admin.post(endpoint,headers=self.headers).status_code,200)
+        self.assertEqual(self.send([0]).status_code,401)
+        self.assertEqual(self.client.post('/login',headers=self.headers,data=dict(role='employee',password=original)).status_code,401)
+        self.login('employee',admin.get('/admin/employee-code/A').json['code'])
+        self.assertEqual(self.send([0],action='check-out').status_code,200)
+
+    def test_location(self):
+        import time
+        self.send([0],"A")
+        self.assertEqual(self.post_admin('checks',gps='on',latitude='nan',longitude=0,radius=100).status_code,400)
+        self.assertEqual(self.post_admin('checks',gps='on',latitude=12,longitude=77,radius=100).status_code,200)
+        self.switch('A')
+        self.assertEqual(self.client.get('/admin/checks').status_code,403)
+        point=dict(latitude=12,longitude=77,accuracy=15,timestamp=int(time.time()*1000))
+        for action in ('check-in','check-out'):
+            for location in ({},dict(point,latitude=13),dict(point,accuracy=200),dict(point,timestamp=100)):
+                self.assertEqual(self.send([0],action=action,**location).status_code,409)
+            self.assertEqual(self.send([0],action=action,**point).status_code,200)
+
+    @patch('checks.secrets.choice',return_value=1)
+    def test_head_turn(self, choice):
+        self.send([0],"A")
+        self.send([1],"B")
+        self.post_admin('checks',motion='on',radius=100)
+        self.switch('A')
+        def pose(yaw,token='',mode='attendance'):
+            return self.send([0],yaw=yaw,movement=mode,token=token).json['faces'][0]['challenge']
+        practice=pose(.32,pose(0,mode='practice')['token'],'practice')['token']
+        self.assertEqual(self.send([0],action='check-in',token=practice).status_code,409)
+        first=pose(0)['token']
+        self.switch('B')
+        self.assertEqual(self.send([1],sid='B',action='check-in',token=first).status_code,409)
+        self.switch('A')
+        for action in ('check-in','check-out'):
+            challenge=pose(0)['token']
+            for wrong in ('','invalid',challenge,pose(0,challenge)['token'],pose(-.3,challenge)['token']):
+                self.assertEqual(self.send([0],action=action,token=wrong).status_code,409)
+            proof=pose(.32,challenge)['token']
+            self.assertTrue(pose(0,proof)['done'])
+            self.assertEqual(self.send([0],action=action,token=proof).status_code,200)
+            if action=='check-in':
+                old=proof
+        self.assertEqual(self.send([0],action='check-in',token=old).status_code,409)
+
+    def test_hours_privacy_totals_and_month_export(self):
+        self.send([0],"A")
+        self.send([1],"B")
+        for person,face in [('A',0),('B',1)]:
+            self.switch(person)
+            self.assertEqual(self.client.get('/hours').status_code,403)
+            for hour,action in [(8,'check-in'),(10,'check-out'),(11,'check-in'),(14,'check-out'),(15,'check-in')]:
+                self.assertEqual(self.send([face],sid=person,action=action,
+                                 when=f'2026-12-19 {hour:02}:00:00').status_code,200)
+        result=self.client.get('/hours?month=2026-12&id=A').json
+        self.assertEqual([r['id'] for r in result['rows']],['B'])
+        self.assertEqual(result['seconds'],18000)
+        self.assertIsNone(result['rows'][0]['departure'])
+        self.assertEqual(self.client.get('/export?month=2026-12').status_code,403)
+        with self.client.session_transaction() as sess:
+            sess['verified_until']=0
+        self.assertEqual(self.client.get('/hours').status_code,403)
+        self.login('admin','fixture')
+        self.assertEqual(self.client.get('/hours?month=2026-12').json['seconds'],36000)
+        self.assertEqual(self.client.get('/hours?month=2026-11').json['rows'],[])
+        book=load_workbook(io.BytesIO(self.client.get('/export?month=2026-12&id=A').data))
+        self.assertEqual(book.active.max_row,4)
+        self.assertEqual(book['Daily totals'].max_row,2)
+        self.assertEqual(book['Daily totals']['B2'].value,'A')
+        self.assertEqual(book['Daily totals']['G2'].value.total_seconds(),18000)
