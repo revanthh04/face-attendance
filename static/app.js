@@ -68,7 +68,7 @@ function stop() {
 }
 async function start(video, action=null) {
   stop()
-  selectAction(action)
+  if(video===live) selectAction(action)
   const token=generation
   const message=video===live ? $('status') : $('error')
   message.textContent='Waiting for camera…'
