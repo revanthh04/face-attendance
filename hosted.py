@@ -1,12 +1,10 @@
 """Vercel-only authentication and private storage for the small attendance kiosk."""
-import hashlib
 import os
-import secrets
 import time
 
 import cv2
 import httpx
-from flask import Response, g, jsonify, request
+from flask import g, jsonify, request
 
 STORE = "https://k0ne1qorshctppbh.private.blob.vercel-storage.com"
 KEY = "presence.sqlite"
@@ -44,23 +42,9 @@ def configure(app):
     time.tzset()
     cv2.setNumThreads(1)
     app.config.update(HOSTED=True, TRUSTED_HOSTS=[".vercel.app"], MAX_CONTENT_LENGTH=4_400_000)
-    username = os.environ.get("PRESENCE_USERNAME", "admin")
-    password_hash = os.environ.get("PRESENCE_PASSWORD_HASH", "")
-
     @app.get("/healthz")
     def health():
         return "ok"
-
-    @app.before_request
-    def authenticate():
-        if request.endpoint == "health":
-            return
-        auth = request.authorization
-        if (password_hash and auth and auth.type == "basic" and auth.username == username
-                and auth.password and secrets.compare_digest(
-                    hashlib.sha256(auth.password.encode()).hexdigest(), password_hash)):
-            return
-        return Response("Sign in to Presence", 401, {"WWW-Authenticate": 'Basic realm="Presence"'})
 
     @app.errorhandler(httpx.HTTPError)
     def storage_error(error):

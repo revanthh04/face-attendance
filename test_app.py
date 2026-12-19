@@ -10,18 +10,50 @@ import numpy as np
 from openpyxl import load_workbook
 
 from app import app
+from access import digest
 
 
 class AttendanceTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        config = patch.dict(app.config, DATABASE=Path(directory.name)/"test.sqlite", TESTING=True)
+        config = patch.dict(app.config, DATABASE=Path(directory.name)/"test.sqlite", TESTING=True, ADMIN_USER="Test Admin",
+                            ADMIN_HASH=digest("fixture"), EMPLOYEE_HASH=digest("scanner"))
         config.start()
         self.addCleanup(config.stop)
         self.client = app.test_client()
         self.headers = {"X-Attendance": "1"}
+        self.login("admin","fixture")
         self.image = cv2.imencode(".jpg", np.zeros((100,100,3), np.uint8))[1].tobytes()
+
+    def login(self,role,password):
+        result=self.client.post("/login",headers=self.headers,
+            data={"role":role,"username":"Test Admin","password":password})
+        self.assertEqual(result.status_code,200)
+
+    def test_employee_permissions(self):
+        self.assertEqual(self.send([0],"A").status_code,200)
+        self.login("employee","scanner")
+        home=self.client.get("/")
+        self.assertIn(b'id="check-in"',home.data)
+        for hidden in (b'id="add"', b'/export', b'id="rows"', b'id="modal"'):
+            self.assertNotIn(hidden,home.data)
+        self.assertIn(b'Admin sign in',self.client.get("/admin").data)
+        for path in ("/roster","/export"):
+            self.assertEqual(self.client.get(path).status_code,403)
+        self.assertEqual(self.send([1],"B").status_code,403)
+        self.assertEqual(self.client.delete("/students/A",headers=self.headers).status_code,403)
+        self.assertEqual(self.send([0]).json["faces"][0]["id"],"A")
+        for action in ("check-in","check-out"):
+            self.assertEqual(self.send([0],action=action).status_code,200)
+        self.client.post("/logout",headers=self.headers)
+        self.assertEqual(self.send([0]).status_code,401)
+        self.assertEqual(self.client.get("/roster").status_code,401)
+        self.assertEqual(self.client.post("/login",headers=self.headers,data={
+            "role":"admin","username":"Test Admin","password":"scanner"}).status_code,401)
+        self.login("admin","fixture")
+        self.assertIn(b'id="add"',self.client.get("/admin").data)
+        self.assertEqual(len(self.client.get("/roster").json["students"]),1)
 
     def send(self, ids, name=None, when="2026-12-19 09:00:00", action="scan", sid="A"):
         faces = [([0,0,1,1],np.eye(4,dtype=np.float32)[i]) for i in ids]

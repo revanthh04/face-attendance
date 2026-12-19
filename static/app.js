@@ -3,6 +3,7 @@ const live = $('live'), preview = $('preview'), day = $('day'), modal = $('modal
 let generation = 0, today, busy = false
 async function api(url, method='GET', body) {
   const res = await fetch(url,{method,body,headers:{'X-Attendance':'1'}})
+  if(res.status===401) {location.reload(); throw Error("Session expired.")}
   if(res.status===413) throw Error('Choose a photo smaller than 4 MB.')
   if(!res.headers.get('content-type')?.includes('json')) throw Error('Request failed. Check the local server.')
   const data = await res.json()
@@ -15,6 +16,7 @@ function duration(a,b) {
   return new Date((seconds(b)-seconds(a))*1000).toISOString().slice(11,19)
 }
 async function refresh() {
+  if(!day) return
   const current = await api('/roster')
   if(!day.value || day.value===today) day.value=current.today
   today=day.max=current.today
@@ -60,7 +62,7 @@ function stop() {
   selectAction(null)
   $('check-in').disabled=$('check-out').disabled=false
   generation++
-  for(const video of [live,preview]) {
+  for(const video of [live,preview].filter(Boolean)) {
     video.srcObject?.getTracks().forEach(t=>t.stop())
     video.srcObject=null
     video.hidden=true
@@ -114,7 +116,8 @@ async function scan(token) {
     body.append('photo',await frame(live))
     if(token!==generation) return
     const result=await api('/scan','POST',body)
-    if(result.day!==today) await refresh()
+    if(!day) $('today').textContent=result.day
+    else if(result.day!==today) await refresh()
     if(token!==generation) return
     $('boxes').replaceChildren()
     for(const f of result.faces) {
@@ -179,7 +182,7 @@ async function mark(action) {
       stop()
       $('status').textContent=person.name+' · '+label+' recorded at '+result.time
     }
-    day.value=result.day
+    if(day) day.value=result.day
     await refresh()
   } catch(e) {
     if(token===generation) {
@@ -191,32 +194,34 @@ async function mark(action) {
 $('check-in').onclick=()=>mark('check-in')
 $('check-out').onclick=()=>mark('check-out')
 $('toggle').onclick=()=>live.srcObject ? stop() : start(live)
-$('add').onclick=()=>{
-  stop()
-  $('form').reset()
-  $('error').textContent=''
-  modal.showModal()
-}
-$('close').onclick=()=>modal.close()
-modal.onclose=stop
-$('useCam').onclick=()=>{ $('file').value=''; start(preview) }
-$('file').onchange=stop
-$('form').onsubmit=async e=>{
-  e.preventDefault()
-  if(busy) return
-  busy=$('save').disabled=true
-  try {
-    const body=new FormData(e.target)
-    const photo=$('file').files[0] || (preview.srcObject && await frame(preview))
-    if(!photo) throw Error('Use the camera or select a photo first.')
-    body.append('photo',photo)
-    await api('/enroll','POST',body)
-    modal.close()
-    await refresh()
-  } catch(err) { $('error').textContent=err.message }
-  finally {busy=$('save').disabled=false}
-}
-day.onchange=refresh
 window.addEventListener('pagehide',stop)
-refresh().catch(e=>$('status').textContent=e.message)
-setInterval(()=>{if(new Date().toLocaleDateString('sv-SE')!==today) refresh()},15000)
+if(modal) {
+  $('add').onclick=()=>{
+    stop()
+    $('form').reset()
+    $('error').textContent=''
+    modal.showModal()
+  }
+  $('close').onclick=()=>modal.close()
+  modal.onclose=stop
+  $('useCam').onclick=()=>{ $('file').value=''; start(preview) }
+  $('file').onchange=stop
+  $('form').onsubmit=async e=>{
+    e.preventDefault()
+    if(busy) return
+    busy=$('save').disabled=true
+    try {
+      const body=new FormData(e.target)
+      const photo=$('file').files[0] || (preview.srcObject && await frame(preview))
+      if(!photo) throw Error('Use the camera or select a photo first.')
+      body.append('photo',photo)
+      await api('/enroll','POST',body)
+      modal.close()
+      await refresh()
+    } catch(err) { $('error').textContent=err.message }
+    finally {busy=$('save').disabled=false}
+  }
+  day.onchange=refresh
+  refresh().catch(e=>$('status').textContent=e.message)
+  setInterval(()=>{if(new Date().toLocaleDateString('sv-SE')!==today) refresh()},15000)
+}

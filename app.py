@@ -10,8 +10,9 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from flask import Flask, send_file, abort, g, jsonify, render_template, request
+from flask import Flask, send_file, abort, g, jsonify, request
 
+from access import configure_access, local_credentials
 from recognition import extract, identify
 
 app = Flask(__name__)
@@ -78,11 +79,6 @@ def private(response):
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Frame-Options"] = "DENY"
     return response
-
-
-@app.get("/")
-def home():
-    return render_template("index.html")
 
 
 def selected_day():
@@ -230,8 +226,11 @@ if os.getenv("VERCEL") == "1":
     from hosted import configure
     configure(app)
 
+configure_access(app)
+
 
 if __name__ == "__main__":
+    app.config.update(local_credentials(app.config["DATABASE"].parent))
     with app.app_context():
         write_sheet()
     app.run(host="127.0.0.1", port=5055)

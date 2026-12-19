@@ -62,3 +62,14 @@ input{width:100%;min-width:0}
 .actions #check-out:enabled{background:#183552}
 .actions button:disabled{background:#eff2f6;color:#68768a;cursor:default;filter:none}
 .actions button[aria-pressed=true]{outline:3px solid #4bcbb0;outline-offset:3px}
+.kiosk{max-width:760px}
+.kiosk .grid{grid-template-columns:1fr}
+.signin{max-width:440px;margin:clamp(32px,10vh,120px) auto}
+.signin section{padding:clamp(20px,4vw,34px)}
+.signin h1{font-size:29px;margin:26px 0 8px}
+.signin form{margin-top:24px}
+.signin #error:empty{display:none}
+.roles{display:flex;background:#edf2f6;border-radius:11px;padding:4px}
+.roles a{flex:1;text-align:center;background:transparent;border:none;color:#506078}
+.roles a[aria-current=page]{background:white;color:#08766a;box-shadow:0 1px 4px #13283d1c}
+@media(max-width:480px){nav .tools span{display:none}}

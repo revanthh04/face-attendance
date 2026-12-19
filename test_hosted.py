@@ -1,10 +1,8 @@
-"""Run with Python 3.12 and requirements.txt installed."""
-import hashlib
 import os
 import unittest
 from unittest.mock import patch
-
 from flask import Flask
+from access import configure_access, digest
 
 
 class AccessTest(unittest.TestCase):
@@ -12,12 +10,19 @@ class AccessTest(unittest.TestCase):
         from hosted import configure
         app = Flask(__name__)
         app.add_url_rule("/roster", "roster", lambda: "private")
-        with patch.dict(os.environ, PRESENCE_USERNAME="Test User", PRESENCE_PASSWORD_HASH=hashlib.sha256(b"fixture").hexdigest()):
+        with patch.dict(os.environ, PRESENCE_USERNAME="Test User", PRESENCE_PASSWORD_HASH=digest("fixture"),
+                        EMPLOYEE_CODE_HASH=digest("scanner"), PRESENCE_SESSION_KEY="test-only"):
             configure(app)
+            configure_access(app)
         client = app.test_client()
         url = "https://example.vercel.app"
         self.assertEqual(client.get(url + "/healthz").status_code, 200)
         self.assertEqual(client.get(url + "/roster").status_code, 401)
-        self.assertEqual(client.get(url + "/roster", auth=("Test User","wrong")).status_code, 401)
-        self.assertEqual(client.get(url + "/roster", auth=("admin","fixture")).status_code, 401)
-        self.assertEqual(client.get(url + "/roster", auth=("Test User","fixture")).status_code, 200)
+        self.assertEqual(client.get(url + "/roster", auth=("Test User","fixture")).status_code, 401)
+        response=client.post(url+"/login",data=dict(role="admin",username="Test User",password="fixture"))
+        for attr in ("HttpOnly","Secure","SameSite=Strict"):
+            self.assertIn(attr,response.headers["Set-Cookie"])
+        self.assertEqual(client.get(url + "/roster").status_code, 200)
+        with client.session_transaction(base_url=url) as session:
+            session["expires"]=0
+        self.assertEqual(client.get(url+"/roster").status_code,401)

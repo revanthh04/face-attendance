@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Presence · {{ "Admin" if admin else "Employee" }} sign in</title>
+<link rel="stylesheet" href="/static/style.css">
+<header><nav>{% include 'brand.html' %}</nav></header>
+<main class="signin">
+<section>
+<div class="roles"><a href="/" aria-current="{{ 'false' if admin else 'page' }}">Employee</a><a href="/admin" aria-current="{{ 'page' if admin else 'false' }}">Admin</a></div>
+<h1>{{ "Admin sign in" if admin else "Employee sign in" }}</h1>
+<p>{{ "Manage people, review attendance and download reports." if admin else "Enter your access code to check in or out with your face." }}</p>
+<form id="login" method="post" action="/login">
+<input type="hidden" name="role" value="{{ 'admin' if admin else 'employee' }}">
+{% if admin %}<label>Username<input name="username" autocomplete="username" required></label>{% endif %}
+<label>{{ "Password" if admin else "Employee access code" }}<input type="password" name="password" autocomplete="{{ 'current-password' if admin else 'off' }}" required></label>
+<p id="error" role="alert"></p>
+<button id="save">{{ "Sign in as admin" if admin else "Open face scanner" }}</button>
+</form>
+</section>
+</main>
+<script src="/static/session.js"></script>
+</html>
